@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Reconciliation Engine
 
-## Getting Started
+A Next.js UI for uploading `ours`/`theirs` (and an optional `manual`) ledger
+CSV files, setting matching tolerance overrides, and running a
+reconciliation against a Fastify backend.
 
-First, run the development server:
+## Getting started
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:4173](http://localhost:4173) — the dev server runs on
+port `4173`, not the Next.js default.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Configuration
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The app calls the reconciliation backend directly from the browser, so it
+needs to know where that backend lives:
 
-## Learn More
+```bash
+# .env.local
+NEXT_PUBLIC_RECONCILIATION_API_URL=http://localhost:3000
+```
 
-To learn more about Next.js, take a look at the following resources:
+If unset, it falls back to `http://localhost:3000` and logs a console
+warning — set this explicitly for any deployed environment. The backend must
+allow CORS requests from this app's origin, since the browser talks to it
+directly (see `lib/reconciliation.ts`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Endpoints used:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `POST {NEXT_PUBLIC_RECONCILIATION_API_URL}/reconciliations/` — submits a run
+- `GET {NEXT_PUBLIC_RECONCILIATION_API_URL}/reconciliations/tolerance-defaults` — reads the server's configured default tolerances
 
-## Deploy on Vercel
+## Project structure
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- `components/reconciliation/` — app-specific components (form, result panel, etc.)
+- `components/ui/` — reusable, domain-agnostic pieces (`copy-button`, `json-viewer`, `required-mark`), plus `components/ui/shadcn/` for shadcn-generated primitives (auto-generated — regenerate via `npx shadcn add <name>` rather than hand-editing)
+- `lib/reconciliation.ts` — types and API calls for the reconciliation endpoints
+- `lib/utils.ts` — small shared helpers (`cn`, `formatBytes`, truncation)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Build
+
+```bash
+npm run build
+npm run start
+```

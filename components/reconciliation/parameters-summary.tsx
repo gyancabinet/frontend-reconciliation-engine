@@ -1,8 +1,11 @@
 import { format, parseISO } from "date-fns"
 
-import { Badge } from "@/components/ui/shadcn/badge"
 import { truncateMiddle } from "@/lib/utils"
-import type { FileInfo, ReconciliationParameters, ToleranceInfo } from "@/lib/reconciliation"
+import type {
+  FileInfo,
+  ReconciliationParameters,
+  ToleranceOverride,
+} from "@/lib/reconciliation"
 
 function FileValue({ label, file }: { label: string; file: FileInfo | null }) {
   return (
@@ -21,25 +24,23 @@ function FileValue({ label, file }: { label: string; file: FileInfo | null }) {
 
 function ToleranceValue({
   label,
-  tolerance,
+  value,
   unit,
 }: {
   label: string
-  tolerance: ToleranceInfo
+  value: ToleranceOverride
   unit?: string
 }) {
   return (
     <span className="flex items-center gap-1">
       <span className="text-muted-foreground">{label}:</span>
       <span className="font-medium">
-        {tolerance.value}
-        {unit ? unit : ""}
+        {value === null ? (
+          <span className="font-normal text-muted-foreground italic">server default</span>
+        ) : (
+          `${value}${unit ?? ""}`
+        )}
       </span>
-      {tolerance.isDefault && (
-        <Badge variant="outline" className="h-4 px-1 text-[9px] leading-none">
-          default
-        </Badge>
-      )}
     </span>
   )
 }
@@ -59,20 +60,19 @@ export function ParametersSummary({
       <div className="flex items-center gap-1">
         <span className="text-muted-foreground">As Of:</span>
         <span className="font-medium">
-          {parameters.asOfDate
-            ? format(parseISO(parameters.asOfDate), "MMM d, yyyy, h:mm:ss a")
-            : "—"}
+          {format(parseISO(parameters.asOfDate), "MMM d, yyyy, h:mm:ss a")}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-muted-foreground">Tolerances:</span>
-        <ToleranceValue label="Amt" tolerance={parameters.tolerances.amount} />
-        <ToleranceValue
-          label="Timestamp"
-          tolerance={parameters.tolerances.timestamp}
-          unit="s"
-        />
-        <ToleranceValue label="Fuzzy" tolerance={parameters.tolerances.fuzzy} />
+        <span className="text-muted-foreground">Rule-based:</span>
+        <ToleranceValue label="Amt" value={parameters.tolerances.ruleBasedAmount} />
+        <ToleranceValue label="Time" value={parameters.tolerances.ruleBasedTimeMs} unit="ms" />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-muted-foreground">Fuzzy:</span>
+        <ToleranceValue label="Amt" value={parameters.tolerances.fuzzyAmount} />
+        <ToleranceValue label="Time" value={parameters.tolerances.fuzzyTimeMs} unit="ms" />
+        <ToleranceValue label="Min score" value={parameters.tolerances.fuzzyMinScore} />
       </div>
     </div>
   )

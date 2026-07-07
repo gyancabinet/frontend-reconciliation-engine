@@ -1,6 +1,6 @@
 "use client"
 
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/shadcn/field"
+import { Field, FieldContent, FieldLabel } from "@/components/ui/shadcn/field"
 import { Input } from "@/components/ui/shadcn/input"
 import {
   InputGroup,
@@ -14,8 +14,10 @@ interface ToleranceFieldProps {
   label: string
   value: string
   onValueChange: (value: string) => void
-  defaultValue: number
   unit?: string
+  max?: number
+  /** The server's configured default, shown as a placeholder when known. */
+  defaultValue?: number
 }
 
 export function ToleranceField({
@@ -23,9 +25,13 @@ export function ToleranceField({
   label,
   value,
   onValueChange,
-  defaultValue,
   unit,
+  max,
+  defaultValue,
 }: ToleranceFieldProps) {
+  const placeholder =
+    defaultValue === undefined ? "Server default" : `Server default: ${defaultValue}`
+
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -37,8 +43,9 @@ export function ToleranceField({
               type="number"
               inputMode="decimal"
               min={0}
+              max={max}
               step="0.01"
-              placeholder={String(defaultValue)}
+              placeholder={placeholder}
               value={value}
               onChange={(event) => onValueChange(event.target.value)}
             />
@@ -52,20 +59,13 @@ export function ToleranceField({
             type="number"
             inputMode="decimal"
             min={0}
+            max={max}
             step="0.01"
-            placeholder={String(defaultValue)}
+            placeholder={placeholder}
             value={value}
             onChange={(event) => onValueChange(event.target.value)}
           />
         )}
-        <FieldDescription>
-          Optional — if not supplied,{" "}
-          <span className="font-medium text-foreground">
-            {defaultValue}
-            {unit ? ` ${unit}` : ""}
-          </span>{" "}
-          will be used.
-        </FieldDescription>
       </FieldContent>
     </Field>
   )

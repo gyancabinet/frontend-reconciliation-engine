@@ -7,12 +7,12 @@ import { Header } from "@/components/reconciliation/header"
 import { ReconcileButton } from "@/components/reconciliation/reconcile-button"
 import { ReconciliationForm } from "@/components/reconciliation/reconciliation-form"
 import { ResultPanel } from "@/components/reconciliation/result-panel"
-import type { ReconcileResponse } from "@/lib/reconciliation"
+import type { ReconciliationSubmission } from "@/lib/reconciliation"
 
 const FORM_ID = "reconciliation-form"
 
 export default function Home() {
-  const [result, setResult] = useState<ReconcileResponse | null>(null)
+  const [result, setResult] = useState<ReconciliationSubmission | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   return (

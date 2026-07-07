@@ -1,8 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert"
 import {
   FieldDescription,
   FieldGroup,
@@ -15,10 +15,11 @@ import { DateField } from "@/components/reconciliation/date-field"
 import { FileField } from "@/components/reconciliation/file-field"
 import { ToleranceField } from "@/components/reconciliation/tolerance-field"
 import {
-  DEFAULT_AMOUNT_TOLERANCE,
-  DEFAULT_TIMESTAMP_TOLERANCE,
-  DEFAULT_FUZZY_TOLERANCE,
-  type ReconcileResponse,
+  fetchToleranceDefaults,
+  parseToleranceOverride,
+  submitReconciliation,
+  type ReconciliationSubmission,
+  type ToleranceDefaults,
 } from "@/lib/reconciliation"
 
 interface FormErrors {
@@ -36,18 +37,36 @@ export function ReconciliationForm({
   formId: string
   isSubmitting: boolean
   onSubmittingChange: (isSubmitting: boolean) => void
-  onResult: (data: ReconcileResponse) => void
+  onResult: (data: ReconciliationSubmission) => void
 }) {
   const [ourFile, setOurFile] = useState<File | null>(null)
   const [theirFile, setTheirFile] = useState<File | null>(null)
   const [manualFile, setManualFile] = useState<File | null>(null)
   const [asOfDate, setAsOfDate] = useState<Date | undefined>(() => new Date())
-  const [amountTolerance, setAmountTolerance] = useState("")
-  const [timestampTolerance, setTimestampTolerance] = useState("")
-  const [fuzzyTolerance, setFuzzyTolerance] = useState("")
+  const [ruleBasedAmountTolerance, setRuleBasedAmountTolerance] = useState("")
+  const [ruleBasedTimeToleranceMs, setRuleBasedTimeToleranceMs] = useState("")
+  const [fuzzyAmountTolerance, setFuzzyAmountTolerance] = useState("")
+  const [fuzzyTimeToleranceMs, setFuzzyTimeToleranceMs] = useState("")
+  const [fuzzyMinScore, setFuzzyMinScore] = useState("")
 
   const [errors, setErrors] = useState<FormErrors>({})
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [toleranceDefaults, setToleranceDefaults] = useState<ToleranceDefaults | null>(
+    null
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    fetchToleranceDefaults()
+      .then((defaults) => {
+        if (!cancelled) setToleranceDefaults(defaults)
+      })
+      .catch(() => {
+        // Non-critical — fields just fall back to a generic placeholder.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -60,32 +79,45 @@ export function ReconciliationForm({
     if (Object.keys(nextErrors).length > 0) return
 
     onSubmittingChange(true)
-    setSubmitError(null)
 
     try {
+      // Field names must match the backend's multipart schema exactly.
       const formData = new FormData()
-      formData.set("ourFile", ourFile as File)
-      formData.set("theirFile", theirFile as File)
-      if (manualFile) formData.set("manualFile", manualFile)
-      formData.set("asOfDate", (asOfDate as Date).toISOString())
-      if (amountTolerance.trim()) formData.set("amountTolerance", amountTolerance)
-      if (timestampTolerance.trim())
-        formData.set("timestampTolerance", timestampTolerance)
-      if (fuzzyTolerance.trim()) formData.set("fuzzyTolerance", fuzzyTolerance)
+      formData.set("ours", ourFile as File)
+      formData.set("theirs", theirFile as File)
+      if (manualFile) formData.set("manual", manualFile)
+      formData.set("asOf", (asOfDate as Date).toISOString())
+      if (ruleBasedAmountTolerance.trim())
+        formData.set("ruleBasedAmountTolerance", ruleBasedAmountTolerance)
+      if (ruleBasedTimeToleranceMs.trim())
+        formData.set("ruleBasedTimeToleranceMs", ruleBasedTimeToleranceMs)
+      if (fuzzyAmountTolerance.trim())
+        formData.set("fuzzyAmountTolerance", fuzzyAmountTolerance)
+      if (fuzzyTimeToleranceMs.trim())
+        formData.set("fuzzyTimeToleranceMs", fuzzyTimeToleranceMs)
+      if (fuzzyMinScore.trim()) formData.set("fuzzyMinScore", fuzzyMinScore)
 
-      const response = await fetch("/api/reconcile", {
-        method: "POST",
-        body: formData,
+      const report = await submitReconciliation(formData)
+
+      onResult({
+        parameters: {
+          ourFile: ourFile && { name: ourFile.name, size: ourFile.size },
+          theirFile: theirFile && { name: theirFile.name, size: theirFile.size },
+          manualFile: manualFile && { name: manualFile.name, size: manualFile.size },
+          asOfDate: (asOfDate as Date).toISOString(),
+          tolerances: {
+            ruleBasedAmount: parseToleranceOverride(ruleBasedAmountTolerance),
+            ruleBasedTimeMs: parseToleranceOverride(ruleBasedTimeToleranceMs),
+            fuzzyAmount: parseToleranceOverride(fuzzyAmountTolerance),
+            fuzzyTimeMs: parseToleranceOverride(fuzzyTimeToleranceMs),
+            fuzzyMinScore: parseToleranceOverride(fuzzyMinScore),
+          },
+        },
+        report,
       })
-      if (!response.ok) {
-        throw new Error(`Request failed with status ${response.status}`)
-      }
-      const data: ReconcileResponse = await response.json()
-      onResult(data)
+      toast.success("Reconciliation completed")
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Something went wrong."
-      )
+      toast.error(error instanceof Error ? error.message : "Something went wrong.")
     } finally {
       onSubmittingChange(false)
     }
@@ -135,48 +167,73 @@ export function ReconciliationForm({
               <FileField
                 id="manual-file"
                 label="Manual CSV file"
-                description="Manual match pins for this run — these always take priority over automatic matches."
+                description="Manual match pins for this run - these always take priority over algorithmic matches."
                 file={manualFile}
                 onFileChange={setManualFile}
               />
-              <div className="flex flex-col gap-2">
+
+              <div className="flex flex-col gap-3">
                 <FieldDescription>
-                  Matching tolerances — leave blank to use the defaults below.
+                  Matching tolerance overrides - leave blank to use the server
+                  defaults.
                 </FieldDescription>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <ToleranceField
-                    id="amount-tolerance"
-                    label="Amount tolerance"
-                    value={amountTolerance}
-                    onValueChange={setAmountTolerance}
-                    defaultValue={DEFAULT_AMOUNT_TOLERANCE}
-                  />
-                  <ToleranceField
-                    id="timestamp-tolerance"
-                    label="Timestamp tolerance"
-                    value={timestampTolerance}
-                    onValueChange={setTimestampTolerance}
-                    defaultValue={DEFAULT_TIMESTAMP_TOLERANCE}
-                    unit="sec"
-                  />
-                  <ToleranceField
-                    id="fuzzy-tolerance"
-                    label="Fuzzy tolerance"
-                    value={fuzzyTolerance}
-                    onValueChange={setFuzzyTolerance}
-                    defaultValue={DEFAULT_FUZZY_TOLERANCE}
-                  />
+
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Rule-based matching
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <ToleranceField
+                      id="rule-based-amount-tolerance"
+                      label="Amount tolerance"
+                      value={ruleBasedAmountTolerance}
+                      onValueChange={setRuleBasedAmountTolerance}
+                      defaultValue={toleranceDefaults?.ruleBased.amountTolerance}
+                    />
+                    <ToleranceField
+                      id="rule-based-time-tolerance-ms"
+                      label="Time tolerance"
+                      value={ruleBasedTimeToleranceMs}
+                      onValueChange={setRuleBasedTimeToleranceMs}
+                      unit="ms"
+                      defaultValue={toleranceDefaults?.ruleBased.timeToleranceMs}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Fuzzy matching
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <ToleranceField
+                      id="fuzzy-amount-tolerance"
+                      label="Amount tolerance"
+                      value={fuzzyAmountTolerance}
+                      onValueChange={setFuzzyAmountTolerance}
+                      defaultValue={toleranceDefaults?.fuzzy.amountTolerance}
+                    />
+                    <ToleranceField
+                      id="fuzzy-time-tolerance-ms"
+                      label="Time tolerance"
+                      value={fuzzyTimeToleranceMs}
+                      onValueChange={setFuzzyTimeToleranceMs}
+                      unit="ms"
+                      defaultValue={toleranceDefaults?.fuzzy.timeToleranceMs}
+                    />
+                    <ToleranceField
+                      id="fuzzy-min-score"
+                      label="Min score"
+                      value={fuzzyMinScore}
+                      onValueChange={setFuzzyMinScore}
+                      max={1}
+                      defaultValue={toleranceDefaults?.fuzzy.minScore}
+                    />
+                  </div>
                 </div>
               </div>
             </FieldGroup>
           </FieldSet>
-
-          {submitError && (
-            <Alert variant="destructive" className="mt-4">
-              <AlertTitle>Request failed</AlertTitle>
-              <AlertDescription>{submitError}</AlertDescription>
-            </Alert>
-          )}
         </CardContent>
       </form>
     </Card>
